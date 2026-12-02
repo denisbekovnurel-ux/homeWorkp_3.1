@@ -120,6 +120,112 @@ function initTabSlider() {
   startAuto();
 }
 
+function initRegForm() {
+  const form = document.querySelector("#reg_form");
+  const agree = document.querySelector("#agree");
+  const result = document.querySelector("#form_result");
+  const buttons = document.querySelectorAll("#reg_form button[data-mode]");
+  if (!form || !agree || !result || !buttons.length) return;
+
+  const URL = "https://jsonplaceholder.typicode.com/posts";
+  const TIMEOUT_MS = 8000;
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  let busy = false;
+
+  const setResult = (text, color) => {
+    result.textContent = text;
+    result.style.color = color;
+  };
+
+  const updateButtons = () => {
+    buttons.forEach((btn) => (btn.disabled = !agree.checked || busy));
+  };
+
+  const validate = (data) => {
+    const errors = [];
+    const age = Number(data.age);
+
+    if (data.name.trim().length < 2) errors.push("Имя: минимум 2 символа");
+    if (!emailRegex.test(data.email.trim())) errors.push("Email некорректный");
+    if (data.password.length < 6) errors.push("Пароль: минимум 6 символов");
+    if (!data.age || !Number.isInteger(age) || age < 1 || age > 120) {
+      errors.push("Возраст: целое число от 1 до 120");
+    }
+    if (!data.gender) errors.push("Выберите пол");
+
+    return errors;
+  };
+
+  const buildRequest = (mode, formData) => {
+    if (mode === "json") {
+      const data = Object.fromEntries(formData);
+      data.age = Number(data.age);
+      return {
+        body: JSON.stringify(data),
+        headers: { "Content-Type": "application/json" },
+      };
+    }
+    return { body: formData, headers: {} };
+  };
+
+  const getErrorMessage = (err) => {
+    if (err.name === "AbortError") return "Превышено время ожидания ответа";
+    if (err instanceof SyntaxError) return "Сервер вернул некорректный ответ";
+    if (err instanceof TypeError) return "Нет соединения или сервер недоступен";
+    return err.message;
+  };
+
+  const send = async (mode) => {
+    if (!agree.checked) {
+      setResult("Нужно согласие на обработку данных", "red");
+      return;
+    }
+
+    const formData = new FormData(form);
+    const errors = validate(Object.fromEntries(formData));
+    if (errors.length) {
+      setResult(errors.join("; "), "red");
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    busy = true;
+    updateButtons();
+    setResult("Отправка...", "white");
+
+    try {
+      const { body, headers } = buildRequest(mode, formData);
+      const res = await fetch(URL, {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`Сервер вернул ошибку ${res.status}`);
+
+      const data = await res.json();
+      console.log(`Ответ сервера (${mode}):`, data);
+      setResult(`Успешно отправлено (${mode}), id: ${data.id}`, "green");
+      form.reset();
+    } catch (err) {
+      setResult(getErrorMessage(err), "red");
+    } finally {
+      clearTimeout(timeoutId);
+      busy = false;
+      updateButtons();
+    }
+  };
+
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => send(btn.dataset.mode));
+  });
+  agree.addEventListener("change", updateButtons);
+  form.addEventListener("submit", (e) => e.preventDefault());
+
+  updateButtons();
+}
+
 function delay(value, ms, shouldFail = false) {
   return new Promise((resolve, reject) => {
     setTimeout(() => {
@@ -232,4 +338,5 @@ initGmail();
 initBox();
 initStopwatch();
 initTabSlider();
+initRegForm();
 runPromises();
